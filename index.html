@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#222427">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Folio">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Folio</title>
+<style>
+  :root { --ink:#e2e5e8; --muted:#9aa4ac; --line:#363a3f; --bg:#1a1b1d; --card:#222427; --accent:#6aa6cf; --accent-soft:#263644; --warn:#e3a35f;
+          --on-accent:#0f1a22; --code:#2d3034; --pre:#1e2023; --rule:#2c2f33; --right:#5cb882; --right-bg:#1d3527; --wrong:#e07070; --wrong-bg:#402224; color-scheme:dark; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; font:17px/1.55 -apple-system, system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+           padding:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 14px) 6px calc(env(safe-area-inset-left) + 14px); }
+  .top { display:flex; align-items:center; gap:14px; }
+  .top nav { display:flex; gap:16px; }
+  .top nav a { color:var(--muted); text-decoration:none; padding:6px 0; border-bottom:2px solid transparent; }
+  .top nav a.on { color:var(--ink); border-bottom-color:var(--accent); }
+  .count { margin-left:auto; font-size:15px; white-space:nowrap; }
+  .bar { height:4px; background:var(--line); border-radius:2px; overflow:hidden; margin:6px 0 2px; }
+  .bar span { display:block; height:100%; background:var(--accent); }
+  #sync { font-size:12.5px; color:var(--muted); min-height:17px; }
+  #sync.warn { color:var(--warn); }
+  main { padding:8px calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 70px) calc(env(safe-area-inset-left) + 14px); max-width:820px; margin:0 auto; }
+  h1 { font-size:20px; line-height:1.3; margin:10px 0 4px; }
+  .small { font-size:13.5px; color:var(--muted); }
+  .warn { color:var(--warn); }
+  .line { font-size:18px; margin:22px 0 14px; }
+  button { font:inherit; font-size:16px; padding:9px 15px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; touch-action:manipulation; }
+  button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+  button.on { background:var(--accent-soft); border-color:var(--accent); }
+  button:disabled { opacity:.45; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+  .tabs { display:flex; gap:6px; overflow-x:auto; position:sticky; top:var(--hh, 70px); z-index:4; background:var(--bg); padding:8px 0; margin:0 -2px; scrollbar-width:none; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tabs button { flex:0 0 auto; font-size:15px; padding:7px 12px; }
+  .content { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:4px 16px 12px; }
+  .content h2 { font-size:18px; } .content h3 { font-size:17px; } .content h4, .content h5 { font-size:16px; }
+  .tw { overflow-x:auto; margin:10px 0; }
+  .content table { border-collapse:collapse; font-size:14px; min-width:100%; }
+  .content th, .content td { border:1px solid var(--line); padding:5px 7px; vertical-align:top; text-align:left; }
+  .content th { background:var(--accent-soft); }
+  .content code { background:var(--code); padding:0 3px; border-radius:3px; font-size:92%; }
+  .content pre { background:var(--pre); padding:10px; overflow:auto; font-size:13px; white-space:pre; }
+  .content pre.mermaid { background:var(--card); }
+  .content ul, .content ol { padding-left:22px; }
+  blockquote { margin:8px 0; padding-left:12px; border-left:3px solid var(--line); color:var(--muted); }
+  a { color:var(--accent); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:12px; }
+  .opt { display:block; width:100%; text-align:left; margin:7px 0; line-height:1.4; }
+  .opt:disabled { opacity:.85; color:var(--ink); } .opt.right { border-color:var(--right); background:var(--right-bg); opacity:1; } .opt.wrong { border-color:var(--wrong); background:var(--wrong-bg); opacity:1; }
+  .confirm { margin:6px 0; font-size:15.5px; }
+  .plist { list-style:none; padding:0; margin:6px 0; }
+  .plist li { padding:10px 0; border-bottom:1px solid var(--rule); display:flex; gap:10px; cursor:pointer; }
+  .plist .m { margin-left:auto; color:var(--muted); font-size:13.5px; white-space:nowrap; padding-top:2px; }
+  .plist .n { color:var(--muted); font-size:13.5px; min-width:22px; padding-top:2px; }
+  input[type=text], textarea { font:inherit; font-size:16px; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  textarea { font-size:14px; min-height:84px; }
+  hr { border:none; border-top:1px solid var(--line); margin:16px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <nav><a id="nav-today" href="#today">Today</a><a id="nav-papers" href="#papers">Papers</a><a id="nav-sync" href="#sync">Sync</a></nav>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="bar"><span id="barfill" style="width:0"></span></div>
+  <div id="sync"></div>
+</header>
+<main id="view"></main>
+<script>
+"use strict";
+/* Folio Pocket: reads the pack Folio on the laptop writes to Drive (through the Folio sync Apps Script),
+   works offline, and sends marks, self-test answers and More taps back the same way. */
+const LS = { cfg: "folio-pocket-cfg", queue: "folio-pocket-queue", sent: "folio-pocket-sent", ui: "folio-pocket-ui" };
+const TABS = { card: "Card", gp: "GP", spec: "Specialist", stage1: "Stage 1" };
+const MARK_NAMES = { done: "Done", skip: "Skip", drop: "Drop", teach: "Teach" };
+const $ = (id) => document.getElementById(id);
+const S = { pack: null, cfg: {}, queue: [], sent: [], ui: {}, busy: false, again: false, err: "", timer: 0, answered: {}, confirm: "" };
+
+/* ---------------- storage: small things in localStorage, the pack in IndexedDB ---------------- */
+function lsGet(k, d) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+function saveCfg() { lsSet(LS.cfg, S.cfg); }
+function saveQueue() { lsSet(LS.queue, S.queue); lsSet(LS.sent, S.sent); }
+function saveUi() { lsSet(LS.ui, S.ui); }
+function idb() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open("folio-pocket", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+async function idbGet(k) {
+  try { const d = await idb(); return await new Promise((ok) => { const q = d.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); }
+  catch (e) { return null; }
+}
+async function idbSet(k, v) {
+  try { const d = await idb(); await new Promise((ok, no) => { const t = d.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); return true; }
+  catch (e) { return false; }
+}
+
+/* ---------------- dates and ids ---------------- */
+const pad = (n) => String(n).padStart(2, "0");
+function todayStr(d = new Date()) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function nowIso(d = new Date()) { return `${todayStr(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; }
+function hm(iso) { return String(iso || "").slice(11, 16); }
+function newId() { const a = new Uint8Array(12); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+
+/* ---------------- what the iPhone shows: the pack plus changes not yet applied on the laptop ---------------- */
+function pending() { return [...S.sent, ...S.queue].sort((a, b) => String(a.at).localeCompare(String(b.at))); }
+function markMap() {
+  const m = {}, P = S.pack;
+  if (P) {
+    for (const [k, p] of Object.entries(P.papers || {})) m[k] = p.mark ? { mark: p.mark.mark, at: p.mark.at, numbers_confirmed: p.mark.numbers_confirmed } : null;
+    for (const t of P.marked_today || []) if (!m[t.key]) m[t.key] = { mark: t.mark, at: t.at };
+  }
+  for (const e of pending()) {
+    if (e.type !== "mark" && e.type !== "clear") continue;
+    const cur = m[e.key];
+    if (cur && String(cur.at) > String(e.at)) continue;      // changed on the laptop after this
+    m[e.key] = e.type === "mark" ? { mark: e.mark, at: e.at, local: true } : null;
+  }
+  return m;
+}
+function counts() {
+  const t = todayStr(), m = markMap(), P = S.pack;
+  const done = Object.values(m).filter((x) => x && String(x.at).slice(0, 10) === t).length;
+  const more = pending().filter((e) => e.type === "more" && e.date === t).length;
+  const base = (P ? (P.per_day || 5) + (P.date === t ? P.extra_today || 0 : 0) : 5) + more;
+  return { done, total: Math.max(base, done) };
+}
+function answeredLocal(key, rid) { return pending().some((e) => e.type === "answer" && e.key === key && (rid ? e.review_id === rid : !e.review_id)); }
+function reviewsLeft() {
+  const P = S.pack, t = todayStr(), skipped = (S.ui.skipRev && S.ui.skipRev.date === t) ? S.ui.skipRev.ids : [];
+  return (P ? P.reviews || [] : []).filter((r) => !answeredLocal(r.key, r.id) && !skipped.includes(r.id));
+}
+function order() { return S.pack ? (S.pack.order || []).filter((k) => S.pack.papers[k]) : []; }
+function nextUnmarked(after) {
+  const m = markMap(), o = order();
+  const start = after ? o.indexOf(after) + 1 : 0;
+  for (let i = 0; i < o.length; i++) { const k = o[(start + i) % o.length]; if (!m[k] && k !== after) return k; }
+  return null;
+}
+
+/* ---------------- header ---------------- */
+function header() {
+  const k = counts(), pct = k.total ? Math.min(100, Math.round((100 * k.done) / k.total)) : 0;
+  $("count").textContent = `Today: ${k.done} of ${k.total}`;
+  $("barfill").style.width = pct + "%";
+  const n = S.queue.length, el = $("sync");
+  let msg;
+  if (!ready()) msg = "Sync is not set up.";
+  else if (S.busy) msg = "Syncing…";
+  else if (S.err) msg = `${errText(S.err)}${n ? ` · ${n} change${n === 1 ? "" : "s"} waiting` : ""}`;
+  else msg = (S.cfg.lastOk ? `Synced ${hm(S.cfg.lastOk)}` : "Not synced yet") + (n ? ` · ${n} change${n === 1 ? "" : "s"} waiting` : "")
+    + (S.pack && S.pack.generated_at ? ` · laptop ${S.pack.generated_at.slice(0, 10) === todayStr() ? hm(S.pack.generated_at) : S.pack.generated_at.slice(5, 16).replace("T", " ")}` : "");
+  el.textContent = msg; el.className = S.err && S.err !== "offline" ? "warn" : "";
+  requestAnimationFrame(() => document.documentElement.style.setProperty("--hh", document.querySelector("header").offsetHeight + "px"));
+}
+function errText(c) {
+  return { offline: "Offline", bad_key: "The sync key was refused; set sync up again", timeout: "The sync script did not answer", network: "No connection to the sync script",
+    not_json: "The sync link does not point at the Folio sync script", server: "The sync script failed" }[c] || "Sync failed";
+}
+
+/* ---------------- Markdown (as in Folio on the laptop, without PDF page links) ---------------- */
+function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function inline(s) {
+  s = esc(s);
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1<em>$2</em>");
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => "<code>" + codes[+i] + "</code>");
+}
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+function md(src) {
+  const L = String(src || "").replace(/\r/g, "").split("\n");
+  const out = [];
+  let i = 0;
+  while (i < L.length) {
+    const l = L[i];
+    if (/^\s*```/.test(l)) {
+      const lang = l.trim().slice(3).trim(); const buf = []; i++;
+      while (i < L.length && !/^\s*```/.test(L[i])) { buf.push(L[i]); i++; }
+      i++;
+      out.push(lang === "mermaid" ? '<pre class="mermaid">' + esc(buf.join("\n")) + "</pre>" : "<pre><code>" + esc(buf.join("\n")) + "</code></pre>");
+      continue;
+    }
+    if (/^\s*$/.test(l)) { i++; continue; }
+    const h = l.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { const n = Math.min(6, h[1].length + 1); out.push(`<h${n}>${inline(h[2])}</h${n}>`); i++; continue; }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (/^\s*\|/.test(l) && i + 1 < L.length && /^\s*\|?\s*:?-{2,}/.test(L[i + 1])) {
+      const rows = []; while (i < L.length && /^\s*\|/.test(L[i])) { rows.push(L[i]); i++; }
+      const cells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((x) => x.trim().replace(/\\\|/g, "|"));
+      let t = '<div class="tw"><table><tr>' + cells(rows[0]).map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr>";
+      for (const r of rows.slice(2)) t += "<tr>" + cells(r).map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>";
+      out.push(t + "</table></div>"); continue;
+    }
+    if (/^\s*>/.test(l)) {
+      const buf = []; while (i < L.length && /^\s*>/.test(L[i])) { buf.push(L[i].replace(/^\s*>\s?/, "")); i++; }
+      out.push("<blockquote>" + md(buf.join("\n")) + "</blockquote>"); continue;
+    }
+    if (LIST_RE.test(l)) {
+      const items = [];
+      while (i < L.length) {
+        const m = L[i].match(LIST_RE);
+        if (m) { items.push({ ind: m[1].replace(/\t/g, "    ").length, ord: /\d/.test(m[2]), text: m[3] }); i++; continue; }
+        if (/^\s*$/.test(L[i])) { if (i + 1 < L.length && LIST_RE.test(L[i + 1])) { i++; continue; } break; }
+        if (/^\s{2,}\S/.test(L[i]) && items.length) { items[items.length - 1].text += " " + L[i].trim(); i++; continue; }
+        break;
+      }
+      out.push(buildList(items)); continue;
+    }
+    const buf = [];
+    while (i < L.length && !/^\s*$/.test(L[i]) && !/^(#{1,6})\s/.test(L[i]) && !/^\s*```/.test(L[i]) && !LIST_RE.test(L[i]) && !/^\s*\|/.test(L[i])) { buf.push(L[i]); i++; }
+    if (!buf.length) { out.push("<p>" + inline(L[i]) + "</p>"); i++; continue; }
+    out.push("<p>" + buf.map((x, k) => inline(x.trimEnd()) + (k < buf.length - 1 ? (/\s{2,}$/.test(x) ? "<br>" : " ") : "")).join("") + "</p>");
+  }
+  return out.join("\n");
+}
+function buildList(items) {
+  let pos = 0;
+  function level(ind) {
+    const ord = items[pos].ord; let html = ord ? "<ol>" : "<ul>";
+    while (pos < items.length && items[pos].ind >= ind) {
+      if (items[pos].ind > ind) { html = html.replace(/<\/li>$/, "") + level(items[pos].ind) + "</li>"; continue; }
+      html += "<li>" + inline(items[pos].text) + "</li>"; pos++;
+    }
+    return html + (ord ? "</ol>" : "</ul>");
+  }
+  let html = "";
+  while (pos < items.length) html += level(Math.min(...items.slice(pos).map((x) => x.ind)));
+  return html;
+}
+async function runMermaid() {
+  const els = [...document.querySelectorAll("pre.mermaid:not([data-done])")];
+  if (!els.length) return;
+  els.forEach((e) => (e.dataset.done = "1"));
+  try {
+    if (!window.mermaid) {
+      const m = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      window.mermaid = m.default; window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "dark" });
+    }
+    await window.mermaid.run({ nodes: els, suppressErrors: true });
+  } catch (e) { /* offline and not cached yet: the flowchart stays as text */ }
+}
+
+/* ---------------- views ---------------- */
+const VIEWS = ["today", "papers", "sync"];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "today";
+  for (const x of VIEWS) $("nav-" + x).classList.toggle("on", x === v);
+  S.confirm = "";
+  header();
+  if (v === "sync") return syncView();
+  if (!ready() && !S.pack) return setupView();
+  if (!S.pack) { $("view").innerHTML = `<p class="line">Waiting for the first pack from the laptop.</p><p class="small">Folio on the laptop writes it within a few minutes of starting; Drive then needs a minute to carry it across.</p>`; return; }
+  if (v === "papers") return papersView();
+  return todayView();
+}
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
+function go(v) { if (location.hash !== "#" + v) location.hash = "#" + v; else { window.scrollTo(0, 0); route(); } }
+
+function todayView() {
+  const v = $("view"), k = counts();
+  if (S.ui.open && S.pack.papers[S.ui.open]) return paperView(S.ui.open, false);
+  if (S.revShow) {        // an answered review stays on screen until Next
+    const r = (S.pack.reviews || []).find((x) => x.id === S.revShow);
+    if (r) return reviewView(r, reviewsLeft().length + 1);
+    S.revShow = null;
+  }
+  const revs = reviewsLeft();
+  if (revs.length) return reviewView(revs[0], revs.length);
+  const m = markMap();
+  let key = S.ui.curDate === todayStr() && S.ui.cur && S.pack.papers[S.ui.cur] ? S.ui.cur : null;
+  if (key && m[key] && S.ui.stay !== key) key = null;     // marked elsewhere (the laptop): move on
+  if (!key && k.done < k.total) key = nextUnmarked(null);
+  if (!key) {
+    const nxt = nextUnmarked(null);
+    v.innerHTML = k.done >= k.total
+      ? `<p class="line">Today's ${k.total} paper${k.total === 1 ? " is" : "s are"} done.</p>`
+        + (nxt ? `<button onclick="more()">More</button> <span class="small">adds the next paper</span>` : `<p class="small">No more papers on the iPhone until the laptop sends the next ones.</p>`)
+      : `<p class="line">No unread papers on the iPhone.</p><p class="small">The laptop sends the next ones when it is on.</p>`;
+    return;
+  }
+  if (S.ui.cur !== key || S.ui.curDate !== todayStr()) { S.ui.cur = key; S.ui.curDate = todayStr(); S.ui.tab = "card"; S.ui.stay = null; saveUi(); }
+  paperView(key, true);
+}
+
+function paperView(key, inToday) {
+  const p = S.pack.papers[key], m = markMap()[key], v = $("view");
+  const tab = S.ui.tab && TABS[S.ui.tab] ? S.ui.tab : "card";
+  const meta = [p.authors, p.year, p.src_type, p.rank ? `${p.area}: #${p.rank}, tier ${p.tier}` : p.area].filter(Boolean).map(esc).join(" · ");
+  const ev = p.evidence ? "Evidence: " + p.evidence : ((p.card || "").match(/\*\*What it is:\*\*\s*(.+)/) || [, ""])[1];
+  const tabs = Object.entries(TABS).map(([t, n]) => `<button class="${t === tab ? "on" : ""}" onclick="setTab('${t}')">${n}</button>`).join("");
+  let body;
+  if (tab === "card") body = md((p.card || "").replace(/\n(?=\*\*[^*\n]+:\*\*)/g, "\n\n")) + (p.reason ? `<p class="small">Why it ranks here: ${inline(p.reason)}</p>` : "");
+  else if (!p.distilled) body = `<p>Not written up yet.</p><p class="small">${p.pending ? esc(p.pending) : "The laptop prepares it at half price, usually within hours. The card is ready to read meanwhile."} The next sync after that brings it here.</p>`;
+  else body = p[tab] ? md(p[tab]) : `<p class="small">This part is empty in the distillation.</p>`;
+  const st = (tab === "spec" || tab === "stage1") && p.distilled ? selftestPart(p, key) : "";
+  const cur = m ? m.mark : "";
+  const marks = Object.entries(MARK_NAMES).map(([x, n]) => `<button class="${cur === x ? "on" : ""}" onclick="askMark('${x}')">${n}</button>`).join("")
+    + (cur ? ` <button onclick="mark('clear')">Clear mark</button>` : "");
+  const note = cur === "teach" && !(m && m.numbers_confirmed) ? `<p class="small warn">Teach: check the key numbers against the PDF on the laptop.</p>` : "";
+  const nav = inToday ? `<button class="${cur ? "primary" : ""}" onclick="nextPaper()">${cur ? "Next paper" : "Later"}</button>`
+    : `<button onclick="closePaper()">Back</button>`;
+  v.innerHTML = `<h1>${esc(p.title)}</h1><div class="small">${inline(ev)}</div><div class="small">${meta}</div>`
+    + `<div class="tabs">${tabs}</div><div class="content">${body}</div>${st}`
+    + `<div class="row">${marks}</div><div id="confirm" class="confirm">${confirmHTML()}</div>${note}<div class="row">${nav}</div>`;
+  runMermaid();
+}
+function selftestPart(p, key) {
+  if (!p.selftest) return "";
+  if (S.answered[key]) return selftestBlock(p.selftest, key, null, S.answered[key]);
+  if (p.selftest_done || answeredLocal(key, null)) return `<p class="small">Self-test answered; it comes back after 7 and 30 days.</p>`;
+  return selftestBlock(p.selftest, key, null, "");
+}
+function selftestBlock(st, key, rid, chosen) {
+  const done = !!chosen;
+  return `<div class="panel"><p><strong>Self-test.</strong> ${inline(st.q)}</p>`
+    + st.options.map(([k, t]) => {
+      const cls = done ? (k === st.answer ? "right" : k === chosen ? "wrong" : "") : "";
+      return `<button class="opt ${cls}" ${done ? "disabled" : ""} onclick="choose('${encodeURIComponent(key)}',${rid || "null"},'${k}')">${k}. ${inline(t)}</button>`;
+    }).join("")
+    + (done ? `<p>${chosen === st.answer ? "Correct." : "Not correct."} Answer ${esc(st.answer)}: ${inline(st.why)}</p>${rid ? "" : `<p class="small">Back in 7 and 30 days.</p>`}` : "")
+    + `</div>`;
+}
+function reviewView(r, n) {
+  const chosen = S.answered["r" + r.id] || "";
+  $("view").innerHTML = `<p class="small">Review ${n > 1 ? `· ${n} left` : "· last one"}</p><h1>${esc(r.title)}</h1><div class="small">Back after ${r.step} days</div>`
+    + selftestBlock(r, r.key, r.id, chosen)
+    + `<div class="row"><button class="${chosen ? "primary" : ""}" onclick="nextReview(${r.id})">${chosen ? "Next" : "Later"}</button></div>`;
+}
+function papersView() {
+  const m = markMap(), t = todayStr(), P = S.pack;
+  const todayKeys = Object.entries(m).filter(([k, x]) => x && String(x.at).slice(0, 10) === t && P.papers[k]).map(([k]) => k);
+  const up = order().filter((k) => !m[k]);
+  const li = (k, i) => `<li onclick="openPaper('${encodeURIComponent(k)}')"><span class="n">${i}</span><span>${esc(P.papers[k].title)}${P.papers[k].distilled ? "" : ` <span class="small">· card only for now</span>`}</span><span class="m">${m[k] ? MARK_NAMES[m[k].mark] : ""}</span></li>`;
+  $("view").innerHTML = `<p class="line">Up next</p>` + (up.length ? `<ul class="plist">${up.map((k, i) => li(k, i + 1)).join("")}</ul>` : `<p class="small">None left on the iPhone; the laptop sends more when it is on.</p>`)
+    + (todayKeys.length ? `<p class="line">Marked today</p><ul class="plist">${todayKeys.map((k) => li(k, "")).join("")}</ul>` : "");
+}
+function setupView(msg) {
+  $("view").innerHTML = `<p class="line">Set up sync</p>`
+    + `<p class="small">On the laptop: Folio → Settings → iPhone → Show setup code, then Copy setup link and get it to this iPhone (or scan the code). Paste the link here.</p>`
+    + `<textarea id="setup-link" placeholder="https://3dfung-ai.github.io/folio/#sync=…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>`
+    + `<div class="row"><button class="primary" onclick="setupFromText()">Turn on sync</button></div>`
+    + (msg ? `<p class="warn">${esc(msg)}</p>` : "");
+}
+function syncView() {
+  const P = S.pack, n = S.queue.length, papers = P ? Object.keys(P.papers || {}).length : 0;
+  const written = P ? Object.values(P.papers || {}).filter((p) => p.distilled).length : 0;
+  $("view").innerHTML = `<p class="line">Sync</p>`
+    + (ready() ? `<p>Sync is on${S.cfg.lastOk ? `; last synced ${S.cfg.lastOk.slice(0, 16).replace("T", " ")}` : ""}.</p>` : `<p>Sync is not set up.</p>`)
+    + `<p class="small">Changes waiting to go to the laptop: ${n}. ${P ? `Pack from the laptop: ${esc((P.generated_at || "").slice(0, 16).replace("T", " "))}; ${papers} papers on this iPhone, ${written} written up; ${(P.reviews || []).length} review${(P.reviews || []).length === 1 ? "" : "s"} due.` : "No pack yet."}</p>`
+    + (S.err ? `<p class="warn">${esc(errText(S.err))}${S.errDetail ? ": " + esc(S.errDetail) : ""}</p>` : "")
+    + (ready() ? `<div class="row"><button class="primary" onclick="syncNow(true)">Sync now</button></div>` : "")
+    + `<hr><p class="small">${ready() ? "To change the sync script or key, paste a new setup link from the laptop:" : "Paste the setup link from the laptop (Folio → Settings → iPhone):"}</p>`
+    + `<textarea id="setup-link" placeholder="https://3dfung-ai.github.io/folio/#sync=…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>`
+    + `<div class="row"><button class="${ready() ? "" : "primary"}" onclick="setupFromText()">${ready() ? "Use this link" : "Turn on sync"}</button></div>`
+    + (ready() ? `<hr><div id="confirm" class="confirm">${S.confirm === "forget" ? `Turn sync off on this iPhone? Papers already here stay readable; ${n ? `the ${n} change${n === 1 ? "" : "s"} not yet sent stay${n === 1 ? "s" : ""} queued until sync is set up again.` : "nothing is waiting to be sent."} <button onclick="forget()">Turn off</button> <button onclick="S.confirm='';syncView()">Cancel</button>` : `<button onclick="S.confirm='forget';syncView()">Turn sync off on this iPhone</button>`}</div>` : "");
+}
+
+/* ---------------- actions ---------------- */
+function setTab(t) { S.ui.tab = t; saveUi(); S.confirm = ""; route(); }
+function openPaper(k) { S.ui.open = decodeURIComponent(k); S.ui.tab = "card"; saveUi(); go("today"); }
+function closePaper() { S.ui.open = null; saveUi(); go("papers"); }
+function confirmHTML() {
+  if (S.confirm === "drop") return `Drop this paper? On the laptop the PDF moves to the archive later, in a tidy you confirm. <button onclick="mark('drop')">Confirm drop</button> <button onclick="S.confirm='';route()">Cancel</button>`;
+  if (S.confirm === "teach") return `Teach: the key numbers still need checking against the PDF on the laptop; Folio there will ask. <button onclick="mark('teach')">Mark Teach</button> <button onclick="S.confirm='';route()">Cancel</button>`;
+  return "";
+}
+function askMark(m) {
+  if (m === "drop" || m === "teach") { S.confirm = m; $("confirm").innerHTML = confirmHTML(); return; }
+  mark(m);
+}
+function paperKeyOnScreen() { return S.ui.open || S.ui.cur; }
+function mark(m) {
+  const key = paperKeyOnScreen();
+  if (!key) return;
+  S.confirm = "";
+  if (!S.ui.open) { S.ui.stay = key; saveUi(); }     // stays on screen until Next paper
+  queue(m === "clear" ? { type: "clear", key } : { type: "mark", key, mark: m });
+  route();
+}
+function nextPaper() {
+  const key = S.ui.cur, k = counts();
+  S.ui.cur = k.done < k.total ? nextUnmarked(key) : null; S.ui.curDate = todayStr(); S.ui.tab = "card"; S.ui.stay = null; saveUi();
+  window.scrollTo(0, 0); route();
+}
+function more() {
+  queue({ type: "more", date: todayStr() });
+  S.ui.cur = nextUnmarked(null); S.ui.curDate = todayStr(); S.ui.tab = "card"; S.ui.stay = null; saveUi();
+  window.scrollTo(0, 0); route();
+}
+function choose(key, rid, k) {
+  key = decodeURIComponent(key);
+  S.answered[rid ? "r" + rid : key] = k;
+  if (rid) S.revShow = rid;
+  queue(rid ? { type: "answer", key, choice: k, review_id: rid } : { type: "answer", key, choice: k });
+  route();
+}
+function nextReview(rid) {
+  if (!S.answered["r" + rid]) {     // Later: leave it for today
+    const t = todayStr();
+    if (!S.ui.skipRev || S.ui.skipRev.date !== t) S.ui.skipRev = { date: t, ids: [] };
+    S.ui.skipRev.ids.push(rid); saveUi();
+  }
+  delete S.answered["r" + rid]; S.revShow = null;
+  window.scrollTo(0, 0); route();
+}
+function queue(e) {
+  e.id = newId(); e.at = nowIso(); e.device = "iPhone";
+  S.queue.push(e); saveQueue(); header();
+  syncSoon(1500);
+}
+
+/* ---------------- sync (Folio sync Apps Script; the laptop does not need to be on) ---------------- */
+const validScriptUrl = (u) => /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(u);
+const ready = () => !!(S.cfg.url && S.cfg.key);
+function syncSoon(ms) { clearTimeout(S.timer); S.timer = setTimeout(() => syncNow(false), ms); }
+async function syncNow(manual) {
+  if (!ready()) return;
+  if (S.busy) { S.again = true; return; }
+  if (navigator.onLine === false) { S.err = "offline"; header(); return; }
+  S.busy = true; header();
+  const sending = S.queue.slice(0, 500);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 45000);
+  try {
+    const res = await fetch(S.cfg.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctl.signal,
+      body: JSON.stringify({ op: "sync", v: 1, key: S.cfg.key, have: S.pack ? S.cfg.have || "" : "", events: sending }) });
+    let out;
+    try { out = await res.json(); } catch (e) { throw Object.assign(new Error("not_json"), { code: "not_json" }); }
+    if (!out || !out.ok) throw Object.assign(new Error(out && out.error || "server"), { code: out && out.error || "server", detail: out && out.detail });
+    const acc = new Set(out.accepted || []);
+    const moved = S.queue.filter((e) => acc.has(e.id));
+    S.queue = S.queue.filter((e) => !acc.has(e.id));
+    S.sent.push(...moved.map((e) => Object.assign(e, { sentAt: nowIso() })));
+    if (out.pack) {
+      S.pack = out.pack; S.cfg.have = out.version || "";
+      await idbSet("pack", S.pack);
+    }
+    if (S.pack) {
+      const applied = new Set(S.pack.applied || []), old = Date.now() - 7 * 864e5;
+      S.sent = S.sent.filter((e) => !applied.has(e.id) && Date.parse(e.sentAt || e.at) > old);
+    }
+    S.cfg.lastOk = nowIso(); S.err = ""; S.errDetail = "";
+    saveCfg(); saveQueue();
+  } catch (e) {
+    S.err = e.code || (e.name === "AbortError" ? "timeout" : "network"); S.errDetail = e.detail || "";
+  } finally {
+    clearTimeout(t); S.busy = false;
+  }
+  if (S.again) { S.again = false; return syncNow(false); }
+  const v = location.hash.slice(1);
+  if (manual || v === "sync" || viewChanged()) route(); else header();
+}
+let lastShown = "";
+function viewChanged() {   // redraw only if what the screen shows has changed, so reading is not interrupted
+  const sig = JSON.stringify([S.pack && S.pack.generated_at, counts(), reviewsLeft().length]);
+  if (sig === lastShown) return false;
+  lastShown = sig;
+  return !document.querySelector(".panel .opt:not(:disabled)") && !S.confirm;
+}
+function parseSetup(text) {
+  const m = /#sync=([A-Za-z0-9_-]+)/.exec(text || "");
+  if (!m) return null;
+  try { const b = m[1].replace(/-/g, "+").replace(/_/g, "/"); const o = JSON.parse(decodeURIComponent(escape(atob(b + "===".slice((b.length + 3) % 4))))); return o && o.u && o.k ? { url: o.u, key: o.k } : null; }
+  catch (e) { return null; }
+}
+async function applySetup(link) {
+  if (!validScriptUrl(link.url)) { setupView("That link does not point at a Google Apps Script Web app, so it was not used."); return; }
+  S.pendingLink = null;
+  const changed = link.url !== S.cfg.url;
+  S.cfg.url = link.url; S.cfg.key = link.key;
+  if (changed) S.cfg.have = "";
+  saveCfg();
+  await syncNow(true);
+}
+function setupFromText() {
+  const box = $("setup-link"), link = parseSetup(box.value.trim());
+  if (!link) { box.insertAdjacentHTML("afterend", `<p class="warn">That is not a Folio setup link; it contains #sync= followed by letters and digits.</p>`); return; }
+  applySetup(link);
+}
+function forget() { S.cfg = {}; saveCfg(); S.confirm = ""; S.err = ""; route(); }
+
+/* ---------------- start ---------------- */
+async function boot() {
+  S.cfg = lsGet(LS.cfg, {}); S.queue = lsGet(LS.queue, []); S.sent = lsGet(LS.sent, []); S.ui = lsGet(LS.ui, {});
+  S.pack = await idbGet("pack");
+  if (S.ui.curDate !== todayStr()) S.ui.open = null;
+  S.ui.stay = null; saveUi();       // a fresh start opens on the next unread paper
+  const link = parseSetup(location.hash);
+  if (link) {
+    try { history.replaceState(null, "", location.pathname); } catch (e) { location.hash = ""; }
+    const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    if (!standalone) { setupInSafari(link); return; }
+    await applySetup(link);
+  }
+  route();
+  syncSoon(300);
+  setInterval(() => { if (document.visibilityState === "visible") syncNow(false); }, 5 * 60 * 1000);
+}
+// Home Screen apps on the iPhone keep their own storage, apart from Safari's: the setup belongs in the Home Screen app.
+function setupInSafari(link) {
+  header();
+  $("view").innerHTML = `<p class="line">Folio for the iPhone</p>`
+    + `<p>1. Tap Copy setup link.</p><p>2. Share → Add to Home Screen → Add.</p><p>3. Open Folio from the Home Screen, paste the link and tap Turn on sync.</p>`
+    + `<div class="row"><button class="primary" onclick="copySetup()">Copy setup link</button></div><p class="small" id="copied"></p>`
+    + `<p class="small">The Home Screen app keeps its papers apart from Safari, so set it up there. The link holds the sync key; treat it like a password.</p>`
+    + `<p class="small"><a href="#" onclick="useHere();return false">Use Folio in Safari instead</a></p>`;
+  S.pendingLink = link;
+}
+function setupLinkText(link) {
+  const b = btoa(unescape(encodeURIComponent(JSON.stringify({ u: link.url, k: link.key })))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return location.origin + location.pathname + "#sync=" + b;
+}
+async function copySetup() {
+  try { await navigator.clipboard.writeText(setupLinkText(S.pendingLink)); $("copied").textContent = "Copied. Now Share → Add to Home Screen."; }
+  catch (e) { $("copied").textContent = "Could not copy; long-press the address bar link instead."; }
+}
+async function useHere() { const l = S.pendingLink; S.pendingLink = null; await applySetup(l); route(); syncSoon(300); }
+
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.ui.curDate && S.ui.curDate !== todayStr()) { S.ui.cur = null; S.ui.open = null; saveUi(); route(); } syncSoon(200); } });
+window.addEventListener("online", () => syncSoon(200));
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
+boot();
+</script>
+</body>
+</html>
