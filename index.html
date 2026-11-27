@@ -66,6 +66,17 @@
   input[type=text], textarea { font:inherit; font-size:16px; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
   textarea { font-size:14px; min-height:84px; }
   hr { border:none; border-top:1px solid var(--line); margin:16px 0; }
+  ::highlight(hl-saved) { background-color: rgba(227,163,95,.34); color: inherit; }
+  ::highlight(hl-focus) { background-color: rgba(106,166,207,.45); color: inherit; }
+  .hl-b { box-shadow: inset 3px 0 0 #e3a35f; padding-left: 6px; } .hl-p { box-shadow: inset 3px 0 0 #6aa6cf; padding-left: 6px; }
+  .content { cursor: pointer; -webkit-user-select: text; user-select: text; }
+  #hlbar { display:none; position:fixed; left:0; right:0; bottom:0; z-index:20; background:var(--card); border-top:1px solid var(--line);
+           padding:10px calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 14px);
+           box-shadow:0 -6px 20px rgba(0,0,0,.35); }
+  #hlbar .hl-q { font-size:14.5px; max-height:6em; overflow:auto; margin-bottom:4px; }
+  #hlbar .hl-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+  #hlbar input { flex:1; min-width:160px; font-size:16px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); }
+  .plist li.na { opacity:.5; cursor:default; }
 </style>
 </head>
 <body>
@@ -78,15 +89,16 @@
   <div id="sync"></div>
 </header>
 <main id="view"></main>
+<div id="hlbar"></div>
 <script>
 "use strict";
 /* Folio Pocket: reads the pack Folio on the laptop writes to Drive (through the Folio sync Apps Script),
    works offline, and sends marks, self-test answers and More taps back the same way. */
-const LS = { cfg: "folio-pocket-cfg", queue: "folio-pocket-queue", sent: "folio-pocket-sent", ui: "folio-pocket-ui" };
+const LS = { cfg: "folio-pocket-cfg", queue: "folio-pocket-queue", sent: "folio-pocket-sent", ui: "folio-pocket-ui", stored: "folio-pocket-stored" };
 const TABS = { card: "Card", gp: "GP", spec: "Specialist", stage1: "Stage 1" };
 const MARK_NAMES = { done: "Done", skip: "Skip", drop: "Drop", teach: "Teach" };
 const $ = (id) => document.getElementById(id);
-const S = { pack: null, cfg: {}, queue: [], sent: [], ui: {}, busy: false, again: false, err: "", timer: 0, answered: {}, confirm: "" };
+const S = { pack: null, cfg: {}, queue: [], sent: [], ui: {}, busy: false, again: false, err: "", timer: 0, answered: {}, confirm: "", cache: {} };
 
 /* ---------------- storage: small things in localStorage, the pack in IndexedDB ---------------- */
 function lsGet(k, d) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (e) { return d; } }
@@ -124,6 +136,7 @@ function markMap() {
   if (P) {
     for (const [k, p] of Object.entries(P.papers || {})) m[k] = p.mark ? { mark: p.mark.mark, at: p.mark.at, numbers_confirmed: p.mark.numbers_confirmed } : null;
     for (const t of P.marked_today || []) if (!m[t.key]) m[t.key] = { mark: t.mark, at: t.at };
+    for (const t of P.history || []) if (!(t.key in m) && t.mark) m[t.key] = { mark: t.mark, at: t.at };
   }
   for (const e of pending()) {
     if (e.type !== "mark" && e.type !== "clear") continue;
@@ -146,8 +159,9 @@ function reviewsLeft() {
   return (P ? P.reviews || [] : []).filter((r) => !answeredLocal(r.key, r.id) && !skipped.includes(r.id));
 }
 function order() { return S.pack ? (S.pack.order || []).filter((k) => S.pack.papers[k]) : []; }
+function notNowToday() { return S.ui.notNow && S.ui.notNow.date === todayStr() ? S.ui.notNow.keys : []; }
 function nextUnmarked(after) {
-  const m = markMap(), o = order();
+  const m = markMap(), skip = notNowToday(), o = order().filter((k) => !skip.includes(k) || k === after);
   const start = after ? o.indexOf(after) + 1 : 0;
   for (let i = 0; i < o.length; i++) { const k = o[(start + i) % o.length]; if (!m[k] && k !== after) return k; }
   return null;
@@ -258,9 +272,242 @@ async function runMermaid() {
   } catch (e) { /* offline and not cached yet: the flowchart stays as text */ }
 }
 
+/* ---------------- highlights: tap a sentence; it is kept with its source ---------------- */
+const HL_BLOCKS = "p, li, td, th, h1, h2, h3, h4, h5, h6";
+const HL = { box: null, key: "", tab: "", list: [], where: [], pending: null, edit: null, confirm: false,
+  ok: !!(window.CSS && CSS.highlights && window.Highlight) };
+function hlAttach(box, key, tab, list) {
+  if (HL.box && HL.box !== box) HL.box.removeEventListener("click", hlTap);
+  HL.box = box; HL.key = key || ""; HL.tab = tab || ""; HL.list = list || []; HL.confirm = false;
+  if (HL.pending && (HL.pending.key !== HL.key || HL.pending.tab !== HL.tab)) HL.pending = null;
+  if (HL.edit && !HL.list.some((h) => h.id === HL.edit)) HL.edit = null;
+  if (box) { box.removeEventListener("click", hlTap); box.addEventListener("click", hlTap); }
+  hlPaint(); hlBar();
+}
+function hlDetach() { HL.pending = null; HL.edit = null; hlAttach(null, "", "", []); }
+function hlBlocks() { return HL.box ? [...HL.box.querySelectorAll(HL_BLOCKS)] : []; }
+function hlText(block) {     // the block's own text (nested lists excluded), with each text node's start
+  const nodes = []; let text = "";
+  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT,
+    { acceptNode: (n) => (n.parentElement && n.parentElement.closest(HL_BLOCKS) === block ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  for (let n = w.nextNode(); n; n = w.nextNode()) { nodes.push([n, text.length]); text += n.data; }
+  return { text, nodes };
+}
+function hlNorm(t) {          // whitespace collapsed, with a map back to the original positions
+  let s = ""; const map = []; let sp = true;
+  for (let i = 0; i < t.length; i++) {
+    if (/\s/.test(t[i])) { if (!sp) { s += " "; map.push(i); } sp = true; }
+    else { s += t[i]; map.push(i); sp = false; }
+  }
+  if (s.endsWith(" ")) { s = s.slice(0, -1); map.pop(); }
+  return { s, map };
+}
+function hlSegs(text) {       // sentences, keeping "et al.", "e.g.", "p. 4" and the like inside their sentence
+  const segs = [];
+  if (window.Intl && Intl.Segmenter) {
+    for (const x of new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)) segs.push([x.index, x.index + x.segment.length]);
+  } else {
+    const re = /[^.!?]*[.!?]+["')\]]*\s*|[^.!?]+$/g; let m;
+    while ((m = re.exec(text)) && m[0]) segs.push([m.index, m.index + m[0].length]);
+  }
+  const out = [];
+  for (const sg of segs) {
+    const prev = out[out.length - 1];
+    if (prev && (/\b(?:et al|e\.g|i\.e|vs|pp?|figs?|approx|ca|cf|no|dr|refs?|eq|tab|suppl|incl|resp)\.\s*$/i.test(text.slice(prev[0], prev[1]))
+      || text.slice(sg[0], sg[1]).trim().length < 3)) prev[1] = sg[1];
+    else out.push([sg[0], sg[1]]);
+  }
+  return out;
+}
+function hlBlockSegs(block, info) {   // a bold lead-in label ("Core findings.") joins the sentence after it
+  const segs = hlSegs(info.text), lead = block.firstElementChild;
+  if (segs.length > 1 && lead && lead.tagName === "STRONG" && !info.text.slice(0, info.text.indexOf(lead.textContent)).trim()
+    && info.text.slice(segs[0][0], segs[0][1]).trim() === lead.textContent.trim()) segs.splice(0, 2, [segs[0][0], segs[1][1]]);
+  return segs;
+}
+function hlTrim(text, seg) {
+  let [s, e] = seg;
+  while (s < e && /\s/.test(text[s])) s++;
+  while (e > s && /\s/.test(text[e - 1])) e--;
+  return [s, e];
+}
+function hlRange(info, s, e) {
+  const r = document.createRange(); let a = false;
+  for (const [n, at] of info.nodes) {
+    const end = at + n.data.length;
+    if (!a && s >= at && s <= end) { r.setStart(n, s - at); a = true; }
+    if (a && e >= at && e <= end) { r.setEnd(n, e - at); return r; }
+  }
+  return null;
+}
+function hlCaret(x, y) {
+  if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r ? [r.startContainer, r.startOffset] : null; }
+  if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); return p ? [p.offsetNode, p.offset] : null; }
+  return null;
+}
+function hlPaint() {
+  const saved = [], focus = []; HL.where = [];
+  const mine = HL.list.filter((h) => h.tab === HL.tab);
+  const blocks = hlBlocks();
+  blocks.forEach((b, bi) => {
+    const info = hlText(b);
+    if (!info.text.trim()) return;
+    if (mine.length) {
+      const nm = hlNorm(info.text);
+      for (const h of mine) {
+        if (HL.where.some((w) => w.id === h.id)) continue;
+        const t = hlNorm(h.text).s;
+        const i = t ? nm.s.indexOf(t) : -1;
+        if (i < 0) continue;
+        const s = nm.map[i], e = nm.map[i + t.length - 1] + 1, r = hlRange(info, s, e);
+        if (r) { (h.id === HL.edit ? focus : saved).push(r); HL.where.push({ id: h.id, bi, s, e }); }
+      }
+    }
+    if (HL.pending && HL.pending.bi === bi) { const r = hlRange(info, HL.pending.s, HL.pending.e); if (r) focus.push(r); }
+  });
+  if (HL.ok) {
+    CSS.highlights.set("hl-saved", new Highlight(...saved));
+    CSS.highlights.set("hl-focus", new Highlight(...focus));
+  } else {
+    blocks.forEach((b, bi) => {
+      b.classList.toggle("hl-b", HL.where.some((w) => w.bi === bi));
+      b.classList.toggle("hl-p", (!!HL.pending && HL.pending.bi === bi) || HL.where.some((w) => w.bi === bi && w.id === HL.edit));
+    });
+  }
+}
+function hlTap(ev) {
+  if (ev.target.closest("a, button, input, textarea, select, label, svg, pre, .opt")) return;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && String(sel).trim()) return;        // dragging to copy text: leave it alone
+  const c = hlCaret(ev.clientX, ev.clientY);
+  if (!c || !c[0] || c[0].nodeType !== 3) return;
+  const block = c[0].parentElement && c[0].parentElement.closest(HL_BLOCKS);
+  if (!block || !HL.box || !HL.box.contains(block)) return;
+  const bi = hlBlocks().indexOf(block), info = hlText(block), ent = info.nodes.find((x) => x[0] === c[0]);
+  if (!ent) return;
+  const pos = ent[1] + c[1];
+  HL.confirm = false;
+  const hit = HL.where.find((w) => w.bi === bi && pos >= w.s && pos < w.e);
+  if (hit && !HL.pending) { HL.edit = HL.edit === hit.id ? null : hit.id; hlPaint(); hlBar(); return; }
+  HL.edit = null;
+  const seg = hlBlockSegs(block, info).find(([s, e]) => pos >= s && pos < e);
+  if (!seg) return;
+  const [s, e] = hlTrim(info.text, seg);
+  if (e <= s) return;
+  const P = HL.pending;
+  if (P && P.bi === bi && P.key === HL.key && P.tab === HL.tab) {
+    if (s >= P.s && e <= P.e) HL.pending = null;                       // tap inside the selection: clear it
+    else { P.s = Math.min(P.s, s); P.e = Math.max(P.e, e); }           // another sentence in the paragraph: extend
+  } else HL.pending = { key: HL.key, tab: HL.tab, bi, s, e };
+  hlPaint(); hlBar();
+}
+function hlSection(block) {
+  let last = "";
+  for (const h of HL.box.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    if (h === block) return h.textContent.trim();
+    if (h.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) last = h.textContent.trim(); else break;
+  }
+  return last;
+}
+function hlPagesOf(t) {
+  const m = [...String(t || "").matchAll(/\bpp?\.\s?(\d+(?:\s?[–-]\s?\d+)?(?:,\s?\d+(?:\s?[–-]\s?\d+)?)*)/g)].map((x) => x[1].trim());
+  return [...new Set(m)].join(", ");
+}
+function hlPendingText() {   // the text, its section, and the PDF pages it cites (else its paragraph's, else its section's)
+  const P = HL.pending, b = P && hlBlocks()[P.bi];
+  if (!b) return null;
+  const all = hlText(b).text, text = all.slice(P.s, P.e).trim(), section = hlSection(b);
+  let pages = hlPagesOf(text), from = "sentence";
+  if (!pages) { pages = hlPagesOf(all); from = "paragraph"; }
+  if (!pages) { pages = hlPagesOf(section); from = "section"; }
+  return { text, section, pages, pages_from: pages ? from : "" };
+}
+function hlId() { const a = new Uint8Array(12); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function hlShort(t) { return t.length > 160 ? t.slice(0, 160) + "…" : t; }
+function hlBar() {
+  const bar = $("hlbar");
+  if (!bar) return;
+  if (HL.pending && HL.box) {
+    const p = hlPendingText();
+    bar.innerHTML = `<div class="hl-q">“${esc(hlShort(p ? p.text : ""))}”</div>`
+      + `<div class="hl-row"><button class="primary" onclick="hlSave()">Highlight</button><button onclick="hlClose()">Cancel</button>`
+      + `<span class="small">tap more sentences in this paragraph to extend</span></div>`;
+    bar.style.display = "block";
+    return;
+  }
+  const h = HL.edit && HL.list.find((x) => x.id === HL.edit);
+  if (h) {
+    bar.innerHTML = `<div class="hl-q">“${esc(hlShort(h.text))}”</div><div class="small">${esc(hlSrcLine(h))}</div>`
+      + `<div class="hl-row"><input type="text" id="hl-note" placeholder="Note (optional)" value="${esc(h.note || "")}" onkeydown="if(event.key==='Enter')hlNote()">`
+      + `<button onclick="hlNote()">Save note</button>`
+      + (HL.confirm ? `<span class="small">Remove this highlight? It stays in the database.</span><button onclick="hlRemove()">Remove</button><button onclick="HL.confirm=false;hlBar()">Keep</button>`
+        : `<button onclick="HL.confirm=true;hlBar()">Remove</button>`)
+      + `<button onclick="hlClose()">Close</button></div>`;
+    bar.style.display = "block";
+    return;
+  }
+  bar.style.display = "none"; bar.innerHTML = "";
+}
+function hlClose() { HL.pending = null; HL.edit = null; HL.confirm = false; hlPaint(); hlBar(); }
+document.addEventListener("click", (ev) => {      // a click outside the text and the bar closes the bar
+  if (!ev.target.isConnected) return;            // a bar button that just redrew the bar
+  if ((HL.edit || HL.pending) && !ev.target.closest("#hlbar") && !(HL.box && HL.box.contains(ev.target))) hlClose();
+});
+
+function hlSrcLine(h) {
+  const p = getPaper(HL.key) || {};
+  return [p.authors, p.year].filter(Boolean).join(" ") + " · " + (TABS[h.tab] || h.tab) + (h.section ? " › " + h.section : "")
+    + (h.pages ? (/[–,-]/.test(h.pages) ? " · pp. " : " · p. ") + h.pages : " · page not stated");
+}
+function hlSave() {
+  const p = hlPendingText();
+  if (!p || !p.text) return;
+  const hid = hlId();
+  queue({ type: "highlight", op: "add", hid, key: HL.key, tab: HL.tab, text: p.text, section: p.section, pages: p.pages, pages_from: p.pages_from });
+  HL.pending = null; HL.list = hlFor(HL.key); HL.edit = hid; hlPaint(); hlBar();
+}
+function hlNote() {
+  queue({ type: "highlight", op: "edit", hid: HL.edit, key: HL.key, note: $("hl-note").value.trim() });
+  HL.list = hlFor(HL.key); hlBar();
+}
+function hlRemove() {
+  queue({ type: "highlight", op: "remove", hid: HL.edit, key: HL.key });
+  HL.edit = null; HL.confirm = false; HL.list = hlFor(HL.key); hlPaint(); hlBar();
+}
+/* the iPhone keeps every paper it has received, so read papers can be reopened and highlighted offline */
+function getPaper(k) { return (S.pack && S.pack.papers[k]) || S.cache[k] || null; }
+function historyKeys() { return new Set(((S.pack && S.pack.history) || []).map((h) => h.key)); }
+function hlFor(k) {
+  const P = S.pack || {};
+  let base = (P.papers && P.papers[k]) || historyKeys().has(k) ? ((P.hl || {})[k] || []) : ((S.cache[k] && S.cache[k].hl) || []);
+  base = base.map((h) => ({ ...h }));
+  for (const e of pending()) {
+    if (e.type !== "highlight" || e.key !== k) continue;
+    if (e.op === "add" && !base.some((h) => h.id === e.hid)) base.push({ id: e.hid, tab: e.tab, text: e.text, note: e.note || "", section: e.section || "", pages: e.pages || "" });
+    if (e.op === "edit") base.forEach((h) => { if (h.id === e.hid && e.note !== undefined) h.note = e.note; });
+    if (e.op === "remove") base = base.filter((h) => h.id !== e.hid);
+  }
+  return base;
+}
+async function storePack(P) {
+  const stored = new Set(lsGet(LS.stored, []));
+  for (const [k, p] of Object.entries(P.papers || {})) {
+    if (await idbSet("p:" + k, { ...p, key: k, hl: (P.hl || {})[k] || [] })) stored.add(k);
+  }
+  for (const [k, list] of Object.entries(P.hl || {})) {      // keep the highlights of older stored papers current
+    if (!P.papers[k] && stored.has(k)) { const old = await idbGet("p:" + k); if (old) { old.hl = list; await idbSet("p:" + k, old); } }
+  }
+  lsSet(LS.stored, [...stored]);
+}
+
 /* ---------------- views ---------------- */
 const VIEWS = ["today", "papers", "sync"];
 function route() {
+  S.hlUsed = false;
+  routeView();
+  if (!S.hlUsed) hlDetach();     // highlighting lives on the paper screen only
+}
+function routeView() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "today";
   for (const x of VIEWS) $("nav-" + x).classList.toggle("on", x === v);
   S.confirm = "";
@@ -276,7 +523,7 @@ function go(v) { if (location.hash !== "#" + v) location.hash = "#" + v; else { 
 
 function todayView() {
   const v = $("view"), k = counts();
-  if (S.ui.open && S.pack.papers[S.ui.open]) return paperView(S.ui.open, false);
+  if (S.ui.open && getPaper(S.ui.open)) return paperView(S.ui.open, false);
   if (S.revShow) {        // an answered review stays on screen until Next
     const r = (S.pack.reviews || []).find((x) => x.id === S.revShow);
     if (r) return reviewView(r, reviewsLeft().length + 1);
@@ -301,7 +548,7 @@ function todayView() {
 }
 
 function paperView(key, inToday) {
-  const p = S.pack.papers[key], m = markMap()[key], v = $("view");
+  const p = getPaper(key), m = markMap()[key], v = $("view");
   const tab = S.ui.tab && TABS[S.ui.tab] ? S.ui.tab : "card";
   const meta = [p.authors, p.year, p.src_type, p.rank ? `${p.area}: #${p.rank}, tier ${p.tier}` : p.area].filter(Boolean).map(esc).join(" · ");
   const ev = p.evidence ? "Evidence: " + p.evidence : ((p.card || "").match(/\*\*What it is:\*\*\s*(.+)/) || [, ""])[1];
@@ -315,11 +562,15 @@ function paperView(key, inToday) {
   const marks = Object.entries(MARK_NAMES).map(([x, n]) => `<button class="${cur === x ? "on" : ""}" onclick="askMark('${x}')">${n}</button>`).join("")
     + (cur ? ` <button onclick="mark('clear')">Clear mark</button>` : "");
   const note = cur === "teach" && !(m && m.numbers_confirmed) ? `<p class="small warn">Teach: check the key numbers against the PDF on the laptop.</p>` : "";
-  const nav = inToday ? `<button class="${cur ? "primary" : ""}" onclick="nextPaper()">${cur ? "Next paper" : "Later"}</button>`
-    : `<button onclick="closePaper()">Back</button>`;
+  // A mark is the only way forward: Next paper appears once the paper is marked; Not now moves on unmarked.
+  const nav = !inToday ? `<button onclick="closePaper()">Back</button>`
+    : cur ? `<button class="primary" onclick="nextPaper()">Next paper →</button>`
+    : `<span class="small">Mark the paper to move on · <a href="#" onclick="nextPaper();return false">Not now</a> (it comes back another day)</span>`;
   v.innerHTML = `<h1>${esc(p.title)}</h1><div class="small">${inline(ev)}</div><div class="small">${meta}</div>`
     + `<div class="tabs">${tabs}</div><div class="content">${body}</div>${st}`
     + `<div class="row">${marks}</div><div id="confirm" class="confirm">${confirmHTML()}</div>${note}<div class="row">${nav}</div>`;
+  S.hlUsed = true;
+  if (tab === "card" || p.distilled) hlAttach(v.querySelector(".content"), key, tab, hlFor(key)); else hlDetach();
   runMermaid();
 }
 function selftestPart(p, key) {
@@ -349,8 +600,24 @@ function papersView() {
   const todayKeys = Object.entries(m).filter(([k, x]) => x && String(x.at).slice(0, 10) === t && P.papers[k]).map(([k]) => k);
   const up = order().filter((k) => !m[k]);
   const li = (k, i) => `<li onclick="openPaper('${encodeURIComponent(k)}')"><span class="n">${i}</span><span>${esc(P.papers[k].title)}${P.papers[k].distilled ? "" : ` <span class="small">· card only for now</span>`}</span><span class="m">${m[k] ? MARK_NAMES[m[k].mark] : ""}</span></li>`;
+  const stored = new Set(lsGet(LS.stored, [])), seen = new Set([...up, ...todayKeys]);
+  const hist = (P.history || []).filter((h) => !seen.has(h.key) && String(h.at).slice(0, 10) !== t);
+  const days = [];
+  for (const h of hist) { const d = String(h.at).slice(0, 10); if (!days.length || days[days.length - 1][0] !== d) days.push([d, []]); days[days.length - 1][1].push(h); }
+  const hli = (h) => {
+    const ok = !!(P.papers[h.key] || stored.has(h.key)), n = hlFor(h.key).length, mk = (m[h.key] && m[h.key].mark) || h.mark;
+    return `<li class="${ok ? "" : "na"}" ${ok ? `onclick="openPaper('${encodeURIComponent(h.key)}')"` : ""}><span>${esc(h.title)} <span class="small">${esc(h.authors)} ${esc(h.year)}${ok ? "" : " · on the laptop only"}</span></span>`
+      + `<span class="m">${esc(MARK_NAMES[mk] || "")}${n ? ` · ${n} highlight${n === 1 ? "" : "s"}` : ""}</span></li>`;
+  };
   $("view").innerHTML = `<p class="line">Up next</p>` + (up.length ? `<ul class="plist">${up.map((k, i) => li(k, i + 1)).join("")}</ul>` : `<p class="small">None left on the iPhone; the laptop sends more when it is on.</p>`)
-    + (todayKeys.length ? `<p class="line">Marked today</p><ul class="plist">${todayKeys.map((k) => li(k, "")).join("")}</ul>` : "");
+    + (todayKeys.length ? `<p class="line">Marked today</p><ul class="plist">${todayKeys.map((k) => li(k, "")).join("")}</ul>` : "")
+    + (days.length ? `<p class="line">Read before <span class="small">last 60 days</span></p>`
+      + days.map(([d, xs]) => `<div class="small">${esc(dayLabel(d))}</div><ul class="plist">${xs.map(hli).join("")}</ul>`).join("") : "");
+}
+function dayLabel(d) {
+  const y = todayStr(new Date(Date.now() - 864e5));
+  if (d === y) return "Yesterday";
+  return d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "Undated";
 }
 function setupView(msg) {
   $("view").innerHTML = `<p class="line">Set up sync</p>`
@@ -375,7 +642,11 @@ function syncView() {
 
 /* ---------------- actions ---------------- */
 function setTab(t) { S.ui.tab = t; saveUi(); S.confirm = ""; route(); }
-function openPaper(k) { S.ui.open = decodeURIComponent(k); S.ui.tab = "card"; saveUi(); go("today"); }
+async function openPaper(k) {
+  k = decodeURIComponent(k);
+  if (!getPaper(k)) { const p = await idbGet("p:" + k); if (!p) return; S.cache[k] = p; }
+  S.ui.open = k; S.ui.tab = "card"; saveUi(); go("today");
+}
 function closePaper() { S.ui.open = null; saveUi(); go("papers"); }
 function confirmHTML() {
   if (S.confirm === "drop") return `Drop this paper? On the laptop the PDF moves to the archive later, in a tidy you confirm. <button onclick="mark('drop')">Confirm drop</button> <button onclick="S.confirm='';route()">Cancel</button>`;
@@ -397,6 +668,10 @@ function mark(m) {
 }
 function nextPaper() {
   const key = S.ui.cur, k = counts();
+  if (key && !markMap()[key]) {         // Not now: leave it unmarked and out of today's run
+    if (!S.ui.notNow || S.ui.notNow.date !== todayStr()) S.ui.notNow = { date: todayStr(), keys: [] };
+    if (!S.ui.notNow.keys.includes(key)) S.ui.notNow.keys.push(key);
+  }
   S.ui.cur = k.done < k.total ? nextUnmarked(key) : null; S.ui.curDate = todayStr(); S.ui.tab = "card"; S.ui.stay = null; saveUi();
   window.scrollTo(0, 0); route();
 }
@@ -451,6 +726,7 @@ async function syncNow(manual) {
     if (out.pack) {
       S.pack = out.pack; S.cfg.have = out.version || "";
       await idbSet("pack", S.pack);
+      await storePack(S.pack);
     }
     if (S.pack) {
       const applied = new Set(S.pack.applied || []), old = Date.now() - 7 * 864e5;
@@ -472,7 +748,7 @@ function viewChanged() {   // redraw only if what the screen shows has changed, 
   const sig = JSON.stringify([S.pack && S.pack.generated_at, counts(), reviewsLeft().length]);
   if (sig === lastShown) return false;
   lastShown = sig;
-  return !document.querySelector(".panel .opt:not(:disabled)") && !S.confirm;
+  return !document.querySelector(".panel .opt:not(:disabled)") && !S.confirm && !HL.pending && !HL.edit;
 }
 function parseSetup(text) {
   const m = /#sync=([A-Za-z0-9_-]+)/.exec(text || "");
@@ -500,6 +776,8 @@ function forget() { S.cfg = {}; saveCfg(); S.confirm = ""; S.err = ""; route(); 
 async function boot() {
   S.cfg = lsGet(LS.cfg, {}); S.queue = lsGet(LS.queue, []); S.sent = lsGet(LS.sent, []); S.ui = lsGet(LS.ui, {});
   S.pack = await idbGet("pack");
+  if (S.pack && !lsGet(LS.stored, []).length) await storePack(S.pack);
+  if (S.ui.open && !getPaper(S.ui.open)) { const p = await idbGet("p:" + S.ui.open); if (p) S.cache[S.ui.open] = p; else S.ui.open = null; }
   if (S.ui.curDate !== todayStr()) S.ui.open = null;
   S.ui.stay = null; saveUi();       // a fresh start opens on the next unread paper
   const link = parseSetup(location.hash);
