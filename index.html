@@ -142,7 +142,8 @@ function markMap() {
     if (e.type !== "mark" && e.type !== "clear") continue;
     const cur = m[e.key];
     if (cur && String(cur.at) > String(e.at)) continue;      // changed on the laptop after this
-    m[e.key] = e.type === "mark" ? { mark: e.mark, at: e.at, local: true } : null;
+    // a paper read on an earlier day keeps that day when its mark changes: not today's reading
+    m[e.key] = e.type === "mark" ? { mark: e.mark, at: cur && String(cur.at).slice(0, 10) < String(e.at).slice(0, 10) ? cur.at : e.at, local: true } : null;
   }
   return m;
 }
@@ -177,9 +178,10 @@ function header() {
   if (!ready()) msg = "Sync is not set up.";
   else if (S.busy) msg = "Syncing…";
   else if (S.err) msg = `${errText(S.err)}${n ? ` · ${n} change${n === 1 ? "" : "s"} waiting` : ""}`;
-  else msg = (S.cfg.lastOk ? `Synced ${hm(S.cfg.lastOk)}` : "Not synced yet") + (n ? ` · ${n} change${n === 1 ? "" : "s"} waiting` : "")
+  else msg = (S.cfg.lastOk ? `Synced ${hm(S.cfg.lastOk)}` : "Not synced yet") + (n - (S.rejected || 0) > 0 ? ` · ${n - (S.rejected || 0)} change${n - (S.rejected || 0) === 1 ? "" : "s"} waiting` : "")
+    + (S.rejected ? ` · ${S.rejected} not accepted by the sync script (it may need its new version)` : "")
     + (S.pack && S.pack.generated_at ? ` · laptop ${S.pack.generated_at.slice(0, 10) === todayStr() ? hm(S.pack.generated_at) : S.pack.generated_at.slice(5, 16).replace("T", " ")}` : "");
-  el.textContent = msg; el.className = S.err && S.err !== "offline" ? "warn" : "";
+  el.textContent = msg; el.className = (S.err && S.err !== "offline") || S.rejected ? "warn" : "";
   requestAnimationFrame(() => document.documentElement.style.setProperty("--hh", document.querySelector("header").offsetHeight + "px"));
 }
 function errText(c) {
@@ -188,6 +190,7 @@ function errText(c) {
 }
 
 /* ---------------- Markdown (as in Folio on the laptop, without PDF page links) ---------------- */
+function jsq(s) { return encodeURIComponent(s).replace(/'/g, "%27"); }   // a key inside onclick='…' (titles have apostrophes)
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function inline(s) {
   s = esc(s);
@@ -520,6 +523,12 @@ function routeView() {
 }
 window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
 function go(v) { if (location.hash !== "#" + v) location.hash = "#" + v; else { window.scrollTo(0, 0); route(); } }
+// An opened paper from Read before sits on the Today address, so a tap on Today must close it and a tap on any tab must redraw.
+document.querySelectorAll(".top nav a").forEach((a) => a.addEventListener("click", (e) => {
+  e.preventDefault(); const v = a.getAttribute("href").slice(1);
+  if (v === "today" && S.ui.open) { S.ui.open = null; saveUi(); }
+  go(v);
+}));
 
 function todayView() {
   const v = $("view"), k = counts();
@@ -584,7 +593,7 @@ function selftestBlock(st, key, rid, chosen) {
   return `<div class="panel"><p><strong>Self-test.</strong> ${inline(st.q)}</p>`
     + st.options.map(([k, t]) => {
       const cls = done ? (k === st.answer ? "right" : k === chosen ? "wrong" : "") : "";
-      return `<button class="opt ${cls}" ${done ? "disabled" : ""} onclick="choose('${encodeURIComponent(key)}',${rid || "null"},'${k}')">${k}. ${inline(t)}</button>`;
+      return `<button class="opt ${cls}" ${done ? "disabled" : ""} onclick="choose('${jsq(key)}',${rid || "null"},'${k}')">${k}. ${inline(t)}</button>`;
     }).join("")
     + (done ? `<p>${chosen === st.answer ? "Correct." : "Not correct."} Answer ${esc(st.answer)}: ${inline(st.why)}</p>${rid ? "" : `<p class="small">Back in 7 and 30 days.</p>`}` : "")
     + `</div>`;
@@ -599,14 +608,14 @@ function papersView() {
   const m = markMap(), t = todayStr(), P = S.pack;
   const todayKeys = Object.entries(m).filter(([k, x]) => x && String(x.at).slice(0, 10) === t && P.papers[k]).map(([k]) => k);
   const up = order().filter((k) => !m[k]);
-  const li = (k, i) => `<li onclick="openPaper('${encodeURIComponent(k)}')"><span class="n">${i}</span><span>${esc(P.papers[k].title)}${P.papers[k].distilled ? "" : ` <span class="small">· card only for now</span>`}</span><span class="m">${m[k] ? MARK_NAMES[m[k].mark] : ""}</span></li>`;
+  const li = (k, i) => `<li onclick="openPaper('${jsq(k)}')"><span class="n">${i}</span><span>${esc(P.papers[k].title)}${P.papers[k].distilled ? "" : ` <span class="small">· card only for now</span>`}</span><span class="m">${m[k] ? MARK_NAMES[m[k].mark] : ""}</span></li>`;
   const stored = new Set(lsGet(LS.stored, [])), seen = new Set([...up, ...todayKeys]);
   const hist = (P.history || []).filter((h) => !seen.has(h.key) && String(h.at).slice(0, 10) !== t);
   const days = [];
   for (const h of hist) { const d = String(h.at).slice(0, 10); if (!days.length || days[days.length - 1][0] !== d) days.push([d, []]); days[days.length - 1][1].push(h); }
   const hli = (h) => {
     const ok = !!(P.papers[h.key] || stored.has(h.key)), n = hlFor(h.key).length, mk = (m[h.key] && m[h.key].mark) || h.mark;
-    return `<li class="${ok ? "" : "na"}" ${ok ? `onclick="openPaper('${encodeURIComponent(h.key)}')"` : ""}><span>${esc(h.title)} <span class="small">${esc(h.authors)} ${esc(h.year)}${ok ? "" : " · on the laptop only"}</span></span>`
+    return `<li class="${ok ? "" : "na"}" ${ok ? `onclick="openPaper('${jsq(h.key)}')"` : ""}><span>${esc(h.title)} <span class="small">${esc(h.authors)} ${esc(h.year)}${ok ? "" : " · on the laptop only"}</span></span>`
       + `<span class="m">${esc(MARK_NAMES[mk] || "")}${n ? ` · ${n} highlight${n === 1 ? "" : "s"}` : ""}</span></li>`;
   };
   $("view").innerHTML = `<p class="line">Up next</p>` + (up.length ? `<ul class="plist">${up.map((k, i) => li(k, i + 1)).join("")}</ul>` : `<p class="small">None left on the iPhone; the laptop sends more when it is on.</p>`)
@@ -711,7 +720,8 @@ async function syncNow(manual) {
   if (S.busy) { S.again = true; return; }
   if (navigator.onLine === false) { S.err = "offline"; header(); return; }
   S.busy = true; header();
-  const sending = S.queue.slice(0, 500);
+  const rej = S.rej || (S.rej = new Set());          // events the script turned down go last, so they never block the rest
+  const sending = [...S.queue.filter((e) => !rej.has(e.id)), ...S.queue.filter((e) => rej.has(e.id))].slice(0, 500);
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 45000);
   try {
     const res = await fetch(S.cfg.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctl.signal,
@@ -720,9 +730,13 @@ async function syncNow(manual) {
     try { out = await res.json(); } catch (e) { throw Object.assign(new Error("not_json"), { code: "not_json" }); }
     if (!out || !out.ok) throw Object.assign(new Error(out && out.error || "server"), { code: out && out.error || "server", detail: out && out.detail });
     const acc = new Set(out.accepted || []);
+    const before = rej.size;
+    (out.rejected || []).forEach((id) => rej.add(id)); acc.forEach((id) => rej.delete(id));
+    const progress = acc.size > 0 || rej.size > before;
     const moved = S.queue.filter((e) => acc.has(e.id));
     S.queue = S.queue.filter((e) => !acc.has(e.id));
     S.sent.push(...moved.map((e) => Object.assign(e, { sentAt: nowIso() })));
+    S.rejected = S.queue.filter((e) => rej.has(e.id)).length;   // kept: a newer sync script may accept them
     if (out.pack) {
       S.pack = out.pack; S.cfg.have = out.version || "";
       await idbSet("pack", S.pack);
@@ -734,6 +748,7 @@ async function syncNow(manual) {
     }
     S.cfg.lastOk = nowIso(); S.err = ""; S.errDetail = "";
     saveCfg(); saveQueue();
+    if (progress && S.queue.some((e) => !rej.has(e.id))) S.again = true;   // more than one call's worth waiting: send the rest now
   } catch (e) {
     S.err = e.code || (e.name === "AbortError" ? "timeout" : "network"); S.errDetail = e.detail || "";
   } finally {
